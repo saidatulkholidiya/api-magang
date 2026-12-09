@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authGuard } from "../middlewares/auth.middleware";
 import { validasi } from "../middlewares/validasi.middleware";
 import { UpdateProfilDto } from "../dto/peserta.dto";
+import { ListJurnalQueryDto } from "../dto/jurnal.dto";
 import * as pesertaController from "../controllers/peserta.controller";
 import * as jurnalController from "../controllers/jurnal.controller";
 
@@ -31,7 +32,11 @@ router.use(authGuard);
 router.get("/", pesertaController.getProfilSaya);
 
 // GET /api/me/jurnal — jurnal milik sendiri
-router.get("/jurnal", jurnalController.getJurnalSaya);
+router.get(
+    "/jurnal",
+    validasi(ListJurnalQueryDto, "query"),
+    jurnalController.getJurnalSaya
+);
 
 /**
  * @openapi

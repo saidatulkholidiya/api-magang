@@ -2,6 +2,8 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+//console.log("ACCESS TOKEN EXPIRES IN:", process.env.JWT_ACCESS_EXPIRES_IN);
+
 function wajibAda(nama: string): string {
     const nilai = process.env[nama];
     if (!nilai) {
