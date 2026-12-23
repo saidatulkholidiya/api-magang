@@ -397,3 +397,61 @@ Perubahan kontrak API setelah migrasi:
 
 Perubahan ini dilakukan untuk mengurangi risiko pencurian refresh token melalui JavaScript. Karena aplikasi masih dalam tahap pengembangan dan belum memiliki klien produksi yang perlu mempertahankan kontrak lama, perubahan diterapkan langsung pada API v1.
 
+
+
+## Minggu 24, Senin: Docker Multi-Stage
+
+### Image
+
+| Image | Ukuran |
+|---|---:|
+| `jurnal-api` (multi-stage) | 489,97 MB |
+| `jurnal-web` | 102 MB |
+| `jurnal-api-tunggal` (eksperimen) | 691,19 MB |
+
+### Soal 3: kenapa multi-stage
+
+Image API multi-stage berukuran 489,97 MB, sedangkan image single-stage berukuran 691,19 MB. Terdapat selisih sekitar **201,22 MB atau 29,12% lebih kecil** pada image multi-stage.
+
+Multi-stage lebih efisien karena image akhir hanya membawa hasil build (`dist`) dan dependensi produksi. Source code, konfigurasi pengujian, compiler TypeScript, serta `devDependencies` tidak ikut terbawa ke image produksi.
+
+### Soal 4: cache
+
+- **Urutan yang benar:** `COPY package*.json ./` dan `RUN npm ci` tetap `CACHED` ketika source code berubah. Langkah `COPY . .` dan `RUN npm run build` dijalankan ulang. Proses build membutuhkan sekitar **8 detik**.
+- **Urutan yang salah:** `COPY . .` sebelum `RUN npm ci` menyebabkan perubahan source code membatalkan cache instalasi dependensi. `RUN npm ci` dijalankan ulang dan membutuhkan sekitar **61 detik**. Proses build juga dijalankan ulang.
+- **Kesimpulan:** Salin package manifest dan jalankan `npm ci` sebelum menyalin seluruh source code agar cache dependensi tetap dapat digunakan ketika source code berubah.
+
+### Soal 5: frontend sendirian
+
+- **Pesan saat tanpa `--add-host`:** Container frontend tetap berhasil berjalan karena Nginx menggunakan DNS resolver Docker secara dinamis. Namun, permintaan ke `/api/v1/health` menghasilkan **HTTP 502** karena hostname `api` tidak dapat di-resolve atau dijangkau dari container standalone yang tidak berada di jaringan Compose.
+- **`/mentor/jurnal` dengan `try_files`:** HTTP 200 karena Nginx mengarahkan route frontend ke `/index.html`.
+- **`/mentor/jurnal` tanpa fallback `try_files`:** HTTP 404 karena Nginx tidak menemukan file atau direktori fisik dengan nama tersebut.
+- **Kesimpulan:** Konfigurasi `try_files $uri $uri/ /index.html;` diperlukan agar route aplikasi React tetap dapat dibuka langsung melalui browser. Setelah eksperimen, konfigurasi asli dipulihkan dan diuji kembali. Hasil akhir halaman utama dan `/mentor/jurnal` sama-sama HTTP 200.
+
+### Soal 6: API sendirian
+
+- **Tanpa env:** API berhenti dengan pesan:
+  ```text
+  Error: Environment variable DB_NAME wajib diisi di file .env
+  ```
+  Hal ini menunjukkan validasi environment berjalan dan aplikasi gagal cepat ketika konfigurasi wajib tidak tersedia.
+
+- **Dengan env:** Setelah dijalankan menggunakan `--env-file .env` dan `DB_HOST=localhost`, API berhenti dengan pesan:
+  ```text
+  Error: connect ECONNREFUSED 127.0.0.1:5432
+  ```
+  Environment berhasil dimuat, tetapi koneksi database ditolak. `localhost` di dalam container menunjuk ke container API itu sendiri, bukan laptop atau container PostgreSQL. Untuk komunikasi antarkontainer, API perlu menggunakan nama service database sebagai host.
+
+- **Cara menemukannya:** Status container diperiksa menggunakan `docker ps -a --filter "name=api-tes"` dan pesan error diperiksa menggunakan `docker logs api-tes`.
+
+### Health check
+
+Endpoint `/api/v1/health` kini memeriksa koneksi database menggunakan query `SELECT 1`. Endpoint mengembalikan HTTP 200 jika database tersedia dan HTTP 503 jika database tidak dapat diakses. Endpoint ini tidak membutuhkan login.
+
+Pengujian endpoint dan kontrak API berhasil, termasuk kondisi database tersedia maupun tidak tersedia.
+
+### Keterbatasan
+
+Pada tahap pengujian image secara terpisah, API, database, dan frontend belum berjalan dalam satu jaringan Docker. Frontend standalone dapat menampilkan halaman aplikasi, tetapi tidak dapat mengakses API melalui hostname `api` tanpa jaringan Compose.
+
+Docker Compose menyusul pada Selasa untuk menghubungkan API, database, dan frontend dalam satu lingkungan serta mengatur urutan startup dan health check.

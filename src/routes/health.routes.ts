@@ -1,68 +1,60 @@
+
 import { Router } from "express";
 import { AppDataSource } from "../config/database.config";
 
 const router = Router();
+
+async function periksaDatabase(
+    _req: import("express").Request,
+    res: import("express").Response,
+) {
+    try {
+        await AppDataSource.query("SELECT 1");
+        return res.status(200).json({
+            status: "ok",
+            database: "up",
+            uptime: process.uptime(),
+        });
+    } catch {
+        return res.status(503).json({
+            status: "not_ready",
+            database: "down",
+        });
+    }
+}
 
 /**
  * @openapi
  * /health:
  *   get:
  *     tags: [Sistem]
- *     summary: Cek apakah server hidup (liveness)
+ *     summary: Cek server dan koneksi database
  *     security: []
  *     servers:
  *       - url: /api/v1
  *     responses:
  *       '200':
- *         description: Server hidup
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status: { type: string, example: ok }
- *                 uptime: { type: number, example: 1234.56 }
+ *         description: Server dan database siap
+ *       '503':
+ *         description: Database tidak tersedia
  */
-router.get("/health", (_req, res) => {
-    res.json({ status: "ok", uptime: process.uptime() });
-});
+router.get("/health", periksaDatabase);
 
 /**
  * @openapi
  * /health/ready:
  *   get:
  *     tags: [Sistem]
- *     summary: Cek kesiapan server dan koneksi database (readiness)
+ *     summary: Cek kesiapan server dan database
  *     security: []
  *     servers:
  *       - url: /api/v1
  *     responses:
  *       '200':
- *         description: Server siap dan database terhubung
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status: { type: string, example: ready }
- *                 database: { type: string, example: up }
+ *         description: Server siap
  *       '503':
- *         description: Server belum siap atau database terputus
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status: { type: string, example: not_ready }
- *                 database: { type: string, example: down }
+ *         description: Server belum siap
  */
-router.get("/health/ready", async (_req, res) => {
-    try {
-        await AppDataSource.query("SELECT 1");
-        res.json({ status: "ready", database: "up" });
-    } catch {
-        res.status(503).json({ status: "not_ready", database: "down" });
-    }
-});
+router.get("/health/ready", periksaDatabase);
 
 export default router;
