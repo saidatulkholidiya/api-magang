@@ -1,0 +1,86 @@
+x-env-api: &env-api
+  NODE_ENV: production
+  PORT: 3000
+  APP_NAME: "API Magang"
+  DB_HOST: db
+  DB_PORT: 5432
+  DB_NAME: ${DB_NAME:-magang_db}
+  DB_USER: ${DB_USER:-postgres}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib diisi}
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET wajib diisi}
+  JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+  JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+  JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+  CORS_ORIGINS: http://localhost:8080
+  DOCS_ENABLED: "true"
+  COOKIE_SECURE: "false"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: jurnal-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-magang_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib diisi}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-magang_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: jurnal-api:compose
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jurnal-migrate
+    environment: *env-api
+    command: ["npm", "run", "migration:run:prod"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: jurnal-api:compose
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jurnal-api
+    restart: unless-stopped
+    environment: *env-api
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    build:
+      context: ../magang-web
+      dockerfile: Dockerfile
+    container_name: jurnal-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

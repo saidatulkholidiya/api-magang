@@ -17,6 +17,10 @@ import { spec } from "./docs/swagger";
 
 const app: Application = express();
 
+if (config.app.env === "production") {
+    app.set("trust proxy", 1);
+}
+
 app.use(requestId);
 
 // 1. SWAGGER
