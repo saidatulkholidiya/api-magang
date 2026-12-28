@@ -455,3 +455,35 @@ Pengujian endpoint dan kontrak API berhasil, termasuk kondisi database tersedia 
 Pada tahap pengujian image secara terpisah, API, database, dan frontend belum berjalan dalam satu jaringan Docker. Frontend standalone dapat menampilkan halaman aplikasi, tetapi tidak dapat mengakses API melalui hostname `api` tanpa jaringan Compose.
 
 Docker Compose menyusul pada Selasa untuk menghubungkan API, database, dan frontend dalam satu lingkungan serta mengatur urutan startup dan health check.
+
+## Minggu 24, Selasa: Docker Compose
+
+### Soal 1
+- **Urutan start dan alasannya (healthcheck, depends_on condition):** PostgreSQL dijalankan terlebih dahulu dan harus berstatus `healthy`. Setelah database siap, service migration dijalankan sampai selesai dengan status `Exited (0)`. API baru dijalankan setelah migration berhasil dan database sehat. Frontend Nginx dijalankan setelah API tersedia. Pengaturan `depends_on` dengan kondisi `service_healthy` dan `service_completed_successfully` memastikan urutan tersebut.
+- **Penyesuaian terhadap materi (nama env, /api/v1/health, jalur build web, trust proxy):** Konfigurasi disesuaikan dengan nama environment variable backend yang digunakan proyek. Healthcheck API menggunakan endpoint `/api/v1/health`. Jalur build frontend disesuaikan dengan hasil build Vite. Backend production menggunakan `trust proxy` karena request diteruskan melalui Nginx.
+
+### Soal 2: tanpa CORS
+Frontend diakses melalui `http://localhost:8080`, sedangkan request API menggunakan jalur `/api/v1/...` pada origin yang sama. Nginx meneruskan request tersebut ke container API. Dengan demikian, browser menganggap frontend dan API berasal dari origin yang sama sehingga tidak memerlukan konfigurasi CORS atau preflight `OPTIONS`.
+
+### Soal 3: persistensi
+- **`down` vs `down -v`:** Perintah `docker compose down` menghentikan dan menghapus container serta network, tetapi volume database tetap tersimpan. Perintah `docker compose down -v` juga menghapus volume sehingga data PostgreSQL di dalam volume tersebut ikut hilang.
+- **Kenapa migration berjalan lagi:** Migration dijalankan saat service migration dijalankan. Jika database menggunakan volume lama dan tabel migration sudah mencatat seluruh migration, log menampilkan `No migrations are pending`. Jika volume dihapus dan database dibuat ulang, migration perlu dijalankan kembali untuk membentuk struktur tabel.
+
+### Soal 4: tiga kerusakan
+
+| Kerusakan | Gejala | Penyebab | Perbaikan | Ditemukan lewat |
+|---|---|---|---|---|
+| DB_HOST localhost | API gagal terhubung ke database | `localhost` menunjuk ke container API sendiri, bukan container PostgreSQL | Mengembalikan `DB_HOST` menjadi `db` | Log API dan status healthcheck |
+| try_files hilang | Route frontend selain halaman utama tidak dapat dibuka langsung | Nginx tidak meneruskan route React ke `index.html` | Menambahkan `try_files $uri $uri/ /index.html;` | Pengujian refresh dan akses langsung route React |
+| Password diubah, volume lama | Koneksi database gagal meskipun password di `.env` sudah diubah | Volume PostgreSQL lama masih menyimpan password yang dibuat saat inisialisasi pertama | Menggunakan kembali password yang sesuai dengan volume atau memperbarui password database secara terencana | Log PostgreSQL dan API |
+
+### Soal 5: clone bersih
+- **Hasil:** Kedua repository berhasil di-clone pada folder `uji-bersih` menggunakan branch `minggu-24`. File `.env` disiapkan berdasarkan `.env.example` dengan secret pengujian tersendiri. Stack clone berhasil dijalankan: PostgreSQL berstatus `healthy`, migration berhasil dengan status `Exited (0)`, API berstatus `healthy`, dan frontend Nginx berjalan. Pengujian registrasi akun baru, login, dan pembuatan jurnal melalui frontend berhasil. Jurnal yang dibuat juga tampil pada daftar jurnal.
+
+- **Pemulihan stack asli:** Saat stack clone berjalan, percobaan menjalankan stack asli mengalami konflik karena nama container seperti `jurnal-db` sudah digunakan oleh clone. Untuk mengatasinya, stack clone dihentikan dan dihapus menggunakan `docker compose -p uji-bersih down -v`. Perintah tersebut menghapus volume milik clone, bukan volume database asli. Setelah itu, stack asli berhasil dijalankan kembali menggunakan `docker compose --env-file ..\.env up -d`. Hasil pemeriksaan menunjukkan PostgreSQL dan API berstatus `healthy`, migration selesai dengan status `Exited (0)`, dan frontend Nginx berhasil berjalan. Endpoint `/api/v1/health` mengembalikan `status: ok` dan `database: up`. Login menggunakan akun lama juga berhasil, sehingga pemulihan membuktikan bahwa database dan data aplikasi asli tetap terjaga.
+
+- **Yang harus diperbaiki agar berhasil:** Nama container pada konfigurasi Compose menggunakan nama tetap sehingga stack asli dan clone tidak dapat dijalankan bersamaan. Stack asli harus dihentikan terlebih dahulu sebelum menjalankan clone. Setelah pengujian selesai, stack clone dihentikan menggunakan `docker compose -p uji-bersih down -v`, kemudian stack asli dijalankan kembali. Volume database asli tidak boleh dihapus menggunakan `down -v`.
+
+### Keterbatasan
+- Dua repository masih terpisah, sehingga harus di-clone berdampingan.
+- CI untuk sistem utuh baru dikerjakan pada hari Rabu.
