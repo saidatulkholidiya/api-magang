@@ -17,11 +17,12 @@ jobs:
         with:
           path: api-magang
 
-      - name: Checkout frontend
-        uses: actions/checkout@v4
-        with:
-          repository: saidatulkholidiya/magang-web
-          path: magang-web
+       - name: Checkout frontend
+          uses: actions/checkout@v4
+          with:
+            repository: saidatulkholidiya/magang-web
+            ref: minggu-24
+            path: magang-web
 
       - name: Prepare environment
         working-directory: api-magang
