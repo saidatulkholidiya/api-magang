@@ -17,5 +17,5 @@ export const AppDataSource = new DataSource({
     synchronize: false,
     logging: config.app.env === "development",
     entities: [Peserta, JurnalHarian, Mentor, Skill, RefreshToken],
-    migrations: ["src/migrations/**/*.ts"],
+    migrations: [__dirname + "/../migrations/*{.ts,.js}"],
 });

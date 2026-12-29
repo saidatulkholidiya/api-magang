@@ -1,0 +1,61 @@
+
+name: compose-smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout backend
+        uses: actions/checkout@v4
+        with:
+          path: api-magang
+
+       - name: Checkout frontend
+          uses: actions/checkout@v4
+          with:
+            repository: saidatulkholidiya/magang-web
+            ref: minggu-24
+            path: magang-web
+
+      - name: Prepare environment
+        working-directory: api-magang
+        run: cp .env.example .env
+
+      - name: Build and start all services
+        working-directory: api-magang
+        run: docker compose up -d --build
+
+      - name: Check API health through Nginx
+        working-directory: api-magang
+        run: |
+          curl --fail --show-error --silent \
+            --retry 30 \
+            --retry-delay 2 \
+            --retry-connrefused \
+            --retry-all-errors \
+            http://localhost:8080/api/v1/health
+
+      - name: Check frontend homepage
+        run: curl --fail --show-error --silent http://localhost:8080/ -o /dev/null
+
+      - name: Check React route
+        run: curl --fail --show-error --silent http://localhost:8080/mentor/jurnal -o /dev/null
+
+      - name: Show Docker logs on failure
+        if: failure()
+        working-directory: api-magang
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+
+      - name: Cleanup
+        if: always()
+        working-directory: api-magang
+        run: docker compose down -v --remove-orphans

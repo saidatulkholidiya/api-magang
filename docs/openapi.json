@@ -614,6 +614,7 @@
               "catatan": {
                 "type": "string",
                 "minLength": 5,
+                "maxLength": 2000,
                 "example": "Sudah bagus, lanjutkan."
               }
             }

@@ -17,7 +17,7 @@ export const loginLimiter = rateLimit({
 
 // Rate limiter global (pake Map, dari Minggu 10)
 const hitungan: Map<string, { count: number; resetAt: number }> = new Map();
-const LIMIT = 10;
+const LIMIT = 10; // 100;
 const WINDOW = 60 * 1000;
 
 export function rateLimiter(req: Request, res: Response, next: NextFunction): void {

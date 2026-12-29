@@ -349,11 +349,10 @@ export const components = {
               type: "string",
               enum: ["sudah"],
             },
-            catatan: {
+           catatan: {
               type: "string",
-              minLength: 5,
-              example: "Sudah bagus, lanjutkan.",
-            },
+              maxLength: 2000,
+      },
           },
         },
         {

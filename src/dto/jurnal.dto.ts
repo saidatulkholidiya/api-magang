@@ -72,12 +72,21 @@ export class UpdateJurnalDto {
 }
 
 export class ReviewJurnalDto {
-    @IsIn(["belum", "sudah"], { message: "statusReview harus belum atau sudah" })
+    @IsIn(["belum", "sudah"], {
+        message: "statusReview harus belum atau sudah",
+    })
     statusReview!: "belum" | "sudah";
 
     @ValidateIf((o: ReviewJurnalDto) => o.statusReview === "sudah")
-    @IsString({ message: "Catatan wajib diisi saat jurnal ditandai sudah direview" })
-    @MinLength(5, { message: "Catatan minimal 5 karakter" })
+    @IsString({
+        message: "Catatan wajib diisi saat jurnal ditandai sudah direview",
+    })
+    @MinLength(5, {
+        message: "Catatan minimal 5 karakter",
+    })
+    @MaxLength(2000, {
+        message: "Catatan maksimal 2000 karakter",
+    })
     catatan?: string;
 }
 

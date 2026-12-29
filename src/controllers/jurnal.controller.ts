@@ -1,3 +1,4 @@
+
 import { Request, Response } from "express";
 import { jurnalService } from "../services/jurnal.service";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -18,6 +19,7 @@ export const getSemuaJurnal = asyncHandler(async (req: Request, res: Response) =
         from: query.from,
         to: query.to,
     });
+
     suksesDenganMeta(res, data, buatMeta(query.page, query.limit, total));
 });
 
@@ -28,9 +30,19 @@ export const getJurnalById = asyncHandler(async (req: Request, res: Response) =>
 });
 
 export const getJurnalSaya = asyncHandler(async (req: Request, res: Response) => {
+    const query = ambilDto<ListJurnalQueryDto>(req, "query");
     const userId = req.user!.id;
-    const data = await jurnalService.ambilByPeserta(userId);
-    suksesDenganTotal(res, serialisasi(JurnalResponseDto, data), "Jurnal milik saya");
+
+    const { data, total } = await jurnalService.daftarJurnal(query, {
+        pesertaId: userId,
+    });
+
+    suksesDenganMeta(
+        res,
+        serialisasi(JurnalResponseDto, data),
+        buatMeta(query.page, query.limit, total),
+        "Jurnal milik saya"
+    );
 });
 
 export const buatJurnal = asyncHandler(async (req: Request, res: Response) => {
@@ -41,6 +53,7 @@ export const buatJurnal = asyncHandler(async (req: Request, res: Response) => {
         ...data,
         pesertaId: userId,
     });
+
     dibuat(res, hasil);
 });
 

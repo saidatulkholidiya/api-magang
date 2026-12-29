@@ -13,6 +13,7 @@ import { bearer, tokenMentor, tokenPeserta } from "../helpers/token";
 import { pesertaService } from "../../src/services/peserta.service";
 import { jurnalService } from "../../src/services/jurnal.service";
 import { ConflictError, NotFoundError } from "../../src/utils/AppError";
+import { AppDataSource } from "../../src/config/database.config";
 
 const mockPeserta = pesertaService as jest.Mocked<typeof pesertaService>;
 const mockJurnal = jurnalService as jest.Mocked<typeof jurnalService>;
@@ -264,12 +265,42 @@ describe("Response DTO", () => {
     expect(res.body.error.detail.map((d: { field: string }) => d.field)).toContain("catatan");
   });
 
-  // i. GET /health → 200
-  it("GET /health → 200 status ok", async () => {
-    const res = await request(app).get("/api/v1/health");
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("ok");
-  });
+ // i. GET /health → 200 jika database terhubung
+it("GET /health → 200 jika database terhubung", async () => {
+  jest.spyOn(AppDataSource, "query").mockResolvedValue([]);
+
+  const res = await request(app).get("/api/v1/health");
+
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe("ok");
+  expect(res.body.database).toBe("up");
+  expect(res.body.uptime).toBeDefined();
+});
+
+// j. GET /health → 503 jika database gagal
+it("GET /health → 503 jika database tidak terhubung", async () => {
+  jest
+    .spyOn(AppDataSource, "query")
+    .mockRejectedValue(new Error("password=rahasia"));
+
+  const res = await request(app).get("/api/v1/health");
+
+  expect(res.status).toBe(503);
+  expect(res.body.status).toBe("not_ready");
+  expect(res.body.database).toBe("down");
+  expect(JSON.stringify(res.body)).not.toContain("rahasia");
+});
+
+// k. GET /health/ready → 200 jika database terhubung
+it("GET /health/ready → 200 jika database terhubung", async () => {
+  jest.spyOn(AppDataSource, "query").mockResolvedValue([]);
+
+  const res = await request(app).get("/api/v1/health/ready");
+
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe("ok");
+  expect(res.body.database).toBe("up");
+});
 
   // j. X-Request-Id selalu ada, termasuk pada response error
   it("X-Request-Id ada di response error", async () => {

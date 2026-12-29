@@ -397,3 +397,93 @@ Perubahan kontrak API setelah migrasi:
 
 Perubahan ini dilakukan untuk mengurangi risiko pencurian refresh token melalui JavaScript. Karena aplikasi masih dalam tahap pengembangan dan belum memiliki klien produksi yang perlu mempertahankan kontrak lama, perubahan diterapkan langsung pada API v1.
 
+
+
+## Minggu 24, Senin: Docker Multi-Stage
+
+### Image
+
+| Image | Ukuran |
+|---|---:|
+| `jurnal-api` (multi-stage) | 489,97 MB |
+| `jurnal-web` | 102 MB |
+| `jurnal-api-tunggal` (eksperimen) | 691,19 MB |
+
+### Soal 3: kenapa multi-stage
+
+Image API multi-stage berukuran 489,97 MB, sedangkan image single-stage berukuran 691,19 MB. Terdapat selisih sekitar **201,22 MB atau 29,12% lebih kecil** pada image multi-stage.
+
+Multi-stage lebih efisien karena image akhir hanya membawa hasil build (`dist`) dan dependensi produksi. Source code, konfigurasi pengujian, compiler TypeScript, serta `devDependencies` tidak ikut terbawa ke image produksi.
+
+### Soal 4: cache
+
+- **Urutan yang benar:** `COPY package*.json ./` dan `RUN npm ci` tetap `CACHED` ketika source code berubah. Langkah `COPY . .` dan `RUN npm run build` dijalankan ulang. Proses build membutuhkan sekitar **8 detik**.
+- **Urutan yang salah:** `COPY . .` sebelum `RUN npm ci` menyebabkan perubahan source code membatalkan cache instalasi dependensi. `RUN npm ci` dijalankan ulang dan membutuhkan sekitar **61 detik**. Proses build juga dijalankan ulang.
+- **Kesimpulan:** Salin package manifest dan jalankan `npm ci` sebelum menyalin seluruh source code agar cache dependensi tetap dapat digunakan ketika source code berubah.
+
+### Soal 5: frontend sendirian
+
+- **Pesan saat tanpa `--add-host`:** Container frontend tetap berhasil berjalan karena Nginx menggunakan DNS resolver Docker secara dinamis. Namun, permintaan ke `/api/v1/health` menghasilkan **HTTP 502** karena hostname `api` tidak dapat di-resolve atau dijangkau dari container standalone yang tidak berada di jaringan Compose.
+- **`/mentor/jurnal` dengan `try_files`:** HTTP 200 karena Nginx mengarahkan route frontend ke `/index.html`.
+- **`/mentor/jurnal` tanpa fallback `try_files`:** HTTP 404 karena Nginx tidak menemukan file atau direktori fisik dengan nama tersebut.
+- **Kesimpulan:** Konfigurasi `try_files $uri $uri/ /index.html;` diperlukan agar route aplikasi React tetap dapat dibuka langsung melalui browser. Setelah eksperimen, konfigurasi asli dipulihkan dan diuji kembali. Hasil akhir halaman utama dan `/mentor/jurnal` sama-sama HTTP 200.
+
+### Soal 6: API sendirian
+
+- **Tanpa env:** API berhenti dengan pesan:
+  ```text
+  Error: Environment variable DB_NAME wajib diisi di file .env
+  ```
+  Hal ini menunjukkan validasi environment berjalan dan aplikasi gagal cepat ketika konfigurasi wajib tidak tersedia.
+
+- **Dengan env:** Setelah dijalankan menggunakan `--env-file .env` dan `DB_HOST=localhost`, API berhenti dengan pesan:
+  ```text
+  Error: connect ECONNREFUSED 127.0.0.1:5432
+  ```
+  Environment berhasil dimuat, tetapi koneksi database ditolak. `localhost` di dalam container menunjuk ke container API itu sendiri, bukan laptop atau container PostgreSQL. Untuk komunikasi antarkontainer, API perlu menggunakan nama service database sebagai host.
+
+- **Cara menemukannya:** Status container diperiksa menggunakan `docker ps -a --filter "name=api-tes"` dan pesan error diperiksa menggunakan `docker logs api-tes`.
+
+### Health check
+
+Endpoint `/api/v1/health` kini memeriksa koneksi database menggunakan query `SELECT 1`. Endpoint mengembalikan HTTP 200 jika database tersedia dan HTTP 503 jika database tidak dapat diakses. Endpoint ini tidak membutuhkan login.
+
+Pengujian endpoint dan kontrak API berhasil, termasuk kondisi database tersedia maupun tidak tersedia.
+
+### Keterbatasan
+
+Pada tahap pengujian image secara terpisah, API, database, dan frontend belum berjalan dalam satu jaringan Docker. Frontend standalone dapat menampilkan halaman aplikasi, tetapi tidak dapat mengakses API melalui hostname `api` tanpa jaringan Compose.
+
+Docker Compose menyusul pada Selasa untuk menghubungkan API, database, dan frontend dalam satu lingkungan serta mengatur urutan startup dan health check.
+
+## Minggu 24, Selasa: Docker Compose
+
+### Soal 1
+- **Urutan start dan alasannya (healthcheck, depends_on condition):** PostgreSQL dijalankan terlebih dahulu dan harus berstatus `healthy`. Setelah database siap, service migration dijalankan sampai selesai dengan status `Exited (0)`. API baru dijalankan setelah migration berhasil dan database sehat. Frontend Nginx dijalankan setelah API tersedia. Pengaturan `depends_on` dengan kondisi `service_healthy` dan `service_completed_successfully` memastikan urutan tersebut.
+- **Penyesuaian terhadap materi (nama env, /api/v1/health, jalur build web, trust proxy):** Konfigurasi disesuaikan dengan nama environment variable backend yang digunakan proyek. Healthcheck API menggunakan endpoint `/api/v1/health`. Jalur build frontend disesuaikan dengan hasil build Vite. Backend production menggunakan `trust proxy` karena request diteruskan melalui Nginx.
+
+### Soal 2: tanpa CORS
+Frontend diakses melalui `http://localhost:8080`, sedangkan request API menggunakan jalur `/api/v1/...` pada origin yang sama. Nginx meneruskan request tersebut ke container API. Dengan demikian, browser menganggap frontend dan API berasal dari origin yang sama sehingga tidak memerlukan konfigurasi CORS atau preflight `OPTIONS`.
+
+### Soal 3: persistensi
+- **`down` vs `down -v`:** Perintah `docker compose down` menghentikan dan menghapus container serta network, tetapi volume database tetap tersimpan. Perintah `docker compose down -v` juga menghapus volume sehingga data PostgreSQL di dalam volume tersebut ikut hilang.
+- **Kenapa migration berjalan lagi:** Migration dijalankan saat service migration dijalankan. Jika database menggunakan volume lama dan tabel migration sudah mencatat seluruh migration, log menampilkan `No migrations are pending`. Jika volume dihapus dan database dibuat ulang, migration perlu dijalankan kembali untuk membentuk struktur tabel.
+
+### Soal 4: tiga kerusakan
+
+| Kerusakan | Gejala | Penyebab | Perbaikan | Ditemukan lewat |
+|---|---|---|---|---|
+| DB_HOST localhost | API gagal terhubung ke database | `localhost` menunjuk ke container API sendiri, bukan container PostgreSQL | Mengembalikan `DB_HOST` menjadi `db` | Log API dan status healthcheck |
+| try_files hilang | Route frontend selain halaman utama tidak dapat dibuka langsung | Nginx tidak meneruskan route React ke `index.html` | Menambahkan `try_files $uri $uri/ /index.html;` | Pengujian refresh dan akses langsung route React |
+| Password diubah, volume lama | Koneksi database gagal meskipun password di `.env` sudah diubah | Volume PostgreSQL lama masih menyimpan password yang dibuat saat inisialisasi pertama | Menggunakan kembali password yang sesuai dengan volume atau memperbarui password database secara terencana | Log PostgreSQL dan API |
+
+### Soal 5: clone bersih
+- **Hasil:** Kedua repository berhasil di-clone pada folder `uji-bersih` menggunakan branch `minggu-24`. File `.env` disiapkan berdasarkan `.env.example` dengan secret pengujian tersendiri. Stack clone berhasil dijalankan: PostgreSQL berstatus `healthy`, migration berhasil dengan status `Exited (0)`, API berstatus `healthy`, dan frontend Nginx berjalan. Pengujian registrasi akun baru, login, dan pembuatan jurnal melalui frontend berhasil. Jurnal yang dibuat juga tampil pada daftar jurnal.
+
+- **Pemulihan stack asli:** Saat stack clone berjalan, percobaan menjalankan stack asli mengalami konflik karena nama container seperti `jurnal-db` sudah digunakan oleh clone. Untuk mengatasinya, stack clone dihentikan dan dihapus menggunakan `docker compose -p uji-bersih down -v`. Perintah tersebut menghapus volume milik clone, bukan volume database asli. Setelah itu, stack asli berhasil dijalankan kembali menggunakan `docker compose --env-file ..\.env up -d`. Hasil pemeriksaan menunjukkan PostgreSQL dan API berstatus `healthy`, migration selesai dengan status `Exited (0)`, dan frontend Nginx berhasil berjalan. Endpoint `/api/v1/health` mengembalikan `status: ok` dan `database: up`. Login menggunakan akun lama juga berhasil, sehingga pemulihan membuktikan bahwa database dan data aplikasi asli tetap terjaga.
+
+- **Yang harus diperbaiki agar berhasil:** Nama container pada konfigurasi Compose menggunakan nama tetap sehingga stack asli dan clone tidak dapat dijalankan bersamaan. Stack asli harus dihentikan terlebih dahulu sebelum menjalankan clone. Setelah pengujian selesai, stack clone dihentikan menggunakan `docker compose -p uji-bersih down -v`, kemudian stack asli dijalankan kembali. Volume database asli tidak boleh dihapus menggunakan `down -v`.
+
+### Keterbatasan
+- Dua repository masih terpisah, sehingga harus di-clone berdampingan.
+- CI untuk sistem utuh baru dikerjakan pada hari Rabu.
